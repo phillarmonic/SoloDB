@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "codeexact": {
+      "args": [
+        "serve",
+        "mcp",
+        "--watch",
+        "--root",
+        "/Users/andy/repos/phillarmonic/SoloDB",
+        "--authority",
+        "FULL_TRANSFORM"
+      ],
+      "command": "/Users/andy/go/bin/codeexact"
+    }
+  }
+}
