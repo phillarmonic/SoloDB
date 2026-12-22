@@ -56,6 +56,8 @@ jobs:
         with:
           go-version-file: go.mod
           check-latest: true
+          # On a self-hosted runner this would upload its owner's Go caches.
+          cache: ${{ runner.environment == 'github-hosted' }}
       - run: go vet ./...
       - run: go test -race ./...
       - run: go test -run=NONE -fuzz=FuzzDecodeRecord -fuzztime=10s .
