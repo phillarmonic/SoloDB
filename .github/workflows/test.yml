@@ -8,6 +8,11 @@ on:
 permissions:
   contents: read
 
+# A self-hosted runner can inherit GOROOT from the shell that started it, which
+# would mix its Go installation with the one setup-go installs.
+env:
+  GOROOT: ""
+
 jobs:
   # Use the self-hosted Mac when it is online and idle, and a GitHub runner
   # otherwise. Fork pull requests get no secrets, so they use a GitHub runner.
