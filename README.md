@@ -7,10 +7,10 @@
 - ✨ **Single file** - One append-only file with automatic compaction
 - 🎯 **Type-safe** - Native support for `int64`, `float64`, `bool`, `string`, `json.RawMessage`, and binary blobs
 - ⏰ **Optional expiration** - Every record can have an expiration time (or use `math.MaxInt64` for no expiration)
-- 🔄 **Automatic GC** - Lazy GC on reads + manual `Compact()` - no restarts needed
-- 💾 **Crash-safe** - Append-only writes with CRC32C checksums and atomic compaction
+- 🔄 **Automatic GC** - Lazy GC on reads, compaction on open when it pays off, and manual `Compact()`
+- 💾 **Crash-safe** - Append-only writes with CRC32C checksums, and compaction that swaps files in one rename
 - 🚀 **Fast** - In-memory index for O(1) lookups, sequential writes for performance
-- 🔒 **Concurrent** - Single writer, multiple readers with RWMutex
+- 🔒 **Concurrent** - A handle is safe to share between goroutines, and a file lock keeps processes apart
 - 🎛️ **Configurable durability** - Choose between SyncAlways, SyncBatch, or SyncNever
 
 ## Installation
@@ -18,6 +18,8 @@
 ```bash
 go get github.com/phillarmonic/SoloDB
 ```
+
+Requires Go 1.27 or later.
 
 ## Quick Start
 
@@ -75,12 +77,21 @@ func main() {
 type Options struct {
     Path           string         // File path for the database
     Durability     DurabilityMode // SyncAlways, SyncBatch, or SyncNever
-    PreallocateMiB int           // Optional preallocation (future use)
-    ReadOnly       bool          // Open in read-only mode
+    PreallocateMiB int            // Reserved for future use, has no effect
+    LockTimeout    time.Duration  // Wait for other handles: 0 = 5 seconds, negative = do not wait
+    ReadOnly       bool           // Open in read-only mode
 }
 
-db, err := solodb.Open(Options{Path: "data.solo"})
+db, err := solodb.Open(solodb.Options{Path: "data.solo"})
 ```
+
+### Sharing a Database Between Processes
+
+A writable handle has exclusive use of the database until it is closed. Read-only handles can share it with each other, but not with a writer. The lock is held on `<path>.lock`, which stays on disk after `Close()`. Do not delete it while the database is in use.
+
+`Open` waits up to `LockTimeout` and then returns `ErrLocked`. Two handles in the same process exclude each other in the same way, so share one handle between goroutines. If several processes use one database, keep handles short-lived: open, do the work, close.
+
+Locking needs Windows, Linux, macOS, a BSD, or illumos. On other platforms, use one handle at a time. SoloDB v1.0.2 and earlier ignore the lock, so upgrade every program that shares a database.
 
 ### Setting Values
 
@@ -118,8 +129,11 @@ db.Get(key string) (ValueType, []byte, time.Time, error)
 db.Delete(key string) error
 
 // Manually trigger compaction (GC)
-// Note: GC also runs automatically on Open() and lazily on reads of expired keys
+// Note: Open() also compacts once at least half of the record space is garbage
 db.Compact() error
+
+// Flush pending writes to disk
+db.Sync() error
 
 // Get database statistics
 stats := db.Stats()
@@ -138,6 +152,8 @@ solodb.ErrTypeMismatch  // Wrong type for Get* operation
 solodb.ErrReadOnly      // Cannot write in read-only mode
 solodb.ErrCorrupt       // Data corruption detected
 solodb.ErrClosed        // Database is closed
+solodb.ErrLocked        // Another handle kept the database past LockTimeout
+solodb.ErrTooLarge      // Record is over 1 GiB
 ```
 
 ## How It Works
@@ -173,9 +189,9 @@ All integers are little-endian. Checksums use CRC32C.
 
 ### Lifecycle
 
-1. **Open**: Scans file, validates records, builds in-memory index
-2. **Compact**: Removes expired and superseded records, writes to `.compact` temp file
-3. **Atomic Rename**: Swaps compacted file with original
+1. **Open**: Takes the lock, scans file, validates records, builds in-memory index
+2. **Compact**: If at least half of the record space is garbage, writes the live records to a `.compact` temp file
+3. **Rename**: Swaps compacted file with original
 4. **Serve**: Ready for reads/writes with in-memory index
 5. **Lazy GC**: Expired keys are automatically removed from index on read
 6. **Manual Compact**: Call `db.Compact()` anytime to reclaim disk space
@@ -183,15 +199,18 @@ All integers are little-endian. Checksums use CRC32C.
 ### Durability Modes
 
 - **SyncAlways**: `fsync` after every write (safest, slowest)
-- **SyncBatch**: Batch syncs (default, balanced)
-- **SyncNever**: No automatic sync (fastest, caller manages)
+- **SyncBatch**: `fsync` once 64 writes are pending, on a write made at least one second after the last sync, and on `Close()` (default, balanced)
+- **SyncNever**: No automatic sync of writes (fastest, call `Sync()` yourself)
+
+There is no background timer, so with `SyncBatch` a power loss can cost up to 63 recent writes, however long ago they were made. Call `Sync()` when a write has to be durable.
 
 ### Crash Safety
 
 - Append-only writes with CRC32C validation
 - Startup scanner truncates corrupted tail records
-- Compaction writes to temporary file with atomic rename
-- Original file remains valid until rename completes
+- Compaction syncs a temporary file and renames it over the original
+- Original file remains valid until rename completes, and a failed compaction keeps using it
+- On Unix that rename is atomic. Windows does not document the same guarantee
 
 ## Examples
 
@@ -234,12 +253,13 @@ go test -race
 
 - **Sequential writes** - Fast on SSDs due to append-only design
 - **O(1) lookups** - In-memory index for fast reads
-- **Compaction** - O(n) with single pass, triggered on startup
+- **Compaction** - O(n) with single pass, run on open only when at least half of the record space is garbage
 - **No background threads** - Simple, predictable behavior
 
 ## Limitations
 
-- Single writer (multiple readers OK)
+- One writable handle at a time, and no readers beside it
+- Records are limited to 1 GiB
 - No range scans (yet - see roadmap)
 - No compression (yet - see roadmap)
 - Large blobs stored inline (may split in future)
