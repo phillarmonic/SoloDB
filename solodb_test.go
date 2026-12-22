@@ -3,6 +3,7 @@ package solodb
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"math"
 	"path/filepath"
@@ -27,7 +28,7 @@ func TestBasicSetGet(t *testing.T) {
 	noExpire := time.Unix(math.MaxInt64, 0)
 
 	// Test Int64
-	if err := db.SetInt("counter", 42, noExpire); err != nil {
+	if err = db.SetInt("counter", 42, noExpire); err != nil {
 		t.Fatalf("SetInt failed: %v", err)
 	}
 	val, err := db.GetInt("counter")
@@ -39,7 +40,7 @@ func TestBasicSetGet(t *testing.T) {
 	}
 
 	// Test Float64
-	if err := db.SetFloat("pi", 3.14159, noExpire); err != nil {
+	if err = db.SetFloat("pi", 3.14159, noExpire); err != nil {
 		t.Fatalf("SetFloat failed: %v", err)
 	}
 	fval, err := db.GetFloat("pi")
@@ -51,7 +52,7 @@ func TestBasicSetGet(t *testing.T) {
 	}
 
 	// Test Bool
-	if err := db.SetBool("enabled", true, noExpire); err != nil {
+	if err = db.SetBool("enabled", true, noExpire); err != nil {
 		t.Fatalf("SetBool failed: %v", err)
 	}
 	bval, err := db.GetBool("enabled")
@@ -63,7 +64,7 @@ func TestBasicSetGet(t *testing.T) {
 	}
 
 	// Test String
-	if err := db.SetString("name", "Alice", noExpire); err != nil {
+	if err = db.SetString("name", "Alice", noExpire); err != nil {
 		t.Fatalf("SetString failed: %v", err)
 	}
 	sval, err := db.GetString("name")
@@ -76,7 +77,7 @@ func TestBasicSetGet(t *testing.T) {
 
 	// Test JSON
 	jsonData := json.RawMessage(`{"user":"bob","age":30}`)
-	if err := db.SetJSON("user:1", jsonData, noExpire); err != nil {
+	if err = db.SetJSON("user:1", jsonData, noExpire); err != nil {
 		t.Fatalf("SetJSON failed: %v", err)
 	}
 	jval, err := db.GetJSON("user:1")
@@ -103,7 +104,7 @@ func TestBlob(t *testing.T) {
 	// Write blob
 	data := []byte("This is a test blob with some binary data: \x00\x01\x02\xff")
 	reader := bytes.NewReader(data)
-	if err := db.SetBlob("file:test", reader, int64(len(data)), noExpire); err != nil {
+	if err = db.SetBlob("file:test", reader, int64(len(data)), noExpire); err != nil {
 		t.Fatalf("SetBlob failed: %v", err)
 	}
 
@@ -140,19 +141,19 @@ func TestExpiration(t *testing.T) {
 
 	// Set with immediate expiration
 	expired := time.Now().Add(-1 * time.Second)
-	if err := db.SetString("expired", "should-be-gone", expired); err != nil {
+	if err = db.SetString("expired", "should-be-gone", expired); err != nil {
 		t.Fatalf("SetString failed: %v", err)
 	}
 
 	// Should get ErrExpired
 	_, err = db.GetString("expired")
-	if err != ErrExpired {
+	if !errors.Is(err, ErrExpired) {
 		t.Errorf("expected ErrExpired, got %v", err)
 	}
 
 	// Set with future expiration
 	future := time.Now().Add(1 * time.Hour)
-	if err := db.SetString("valid", "still-here", future); err != nil {
+	if err = db.SetString("valid", "still-here", future); err != nil {
 		t.Fatalf("SetString failed: %v", err)
 	}
 
@@ -178,23 +179,23 @@ func TestDelete(t *testing.T) {
 	noExpire := time.Unix(math.MaxInt64, 0)
 
 	// Set a value
-	if err := db.SetString("key", "value", noExpire); err != nil {
+	if err = db.SetString("key", "value", noExpire); err != nil {
 		t.Fatalf("SetString failed: %v", err)
 	}
 
 	// Verify it exists
-	if _, err := db.GetString("key"); err != nil {
+	if _, err = db.GetString("key"); err != nil {
 		t.Fatalf("GetString failed: %v", err)
 	}
 
 	// Delete it
-	if err := db.Delete("key"); err != nil {
+	if err = db.Delete("key"); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
 
 	// Should get ErrNotFound
 	_, err = db.GetString("key")
-	if err != ErrNotFound {
+	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("expected ErrNotFound, got %v", err)
 	}
 }
@@ -212,13 +213,13 @@ func TestTypeMismatch(t *testing.T) {
 	noExpire := time.Unix(math.MaxInt64, 0)
 
 	// Set as int
-	if err := db.SetInt("num", 42, noExpire); err != nil {
+	if err = db.SetInt("num", 42, noExpire); err != nil {
 		t.Fatalf("SetInt failed: %v", err)
 	}
 
 	// Try to get as string
 	_, err = db.GetString("num")
-	if err != ErrTypeMismatch {
+	if !errors.Is(err, ErrTypeMismatch) {
 		t.Errorf("expected ErrTypeMismatch, got %v", err)
 	}
 }
@@ -236,15 +237,15 @@ func TestCompaction(t *testing.T) {
 	noExpire := time.Unix(math.MaxInt64, 0)
 
 	// Write same key multiple times
-	for i := 0; i < 10; i++ {
-		if err := db.SetInt("counter", int64(i), noExpire); err != nil {
+	for i := range 10 {
+		if err = db.SetInt("counter", int64(i), noExpire); err != nil {
 			t.Fatalf("SetInt failed: %v", err)
 		}
 	}
 
 	// Write an expired key
 	expired := time.Now().Add(-1 * time.Hour)
-	if err := db.SetString("old", "expired", expired); err != nil {
+	if err = db.SetString("old", "expired", expired); err != nil {
 		t.Fatalf("SetString failed: %v", err)
 	}
 
@@ -277,7 +278,7 @@ func TestCompaction(t *testing.T) {
 
 	// Expired key should not exist
 	_, err = db.GetString("old")
-	if err != ErrNotFound {
+	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("expected ErrNotFound for expired key, got %v", err)
 	}
 }
@@ -371,13 +372,13 @@ func TestReadOnly(t *testing.T) {
 
 		// Should not be able to write
 		err = db.SetString("new", "value", noExpire)
-		if err != ErrReadOnly {
+		if !errors.Is(err, ErrReadOnly) {
 			t.Errorf("expected ErrReadOnly, got %v", err)
 		}
 
 		// Should not be able to delete
 		err = db.Delete("key")
-		if err != ErrReadOnly {
+		if !errors.Is(err, ErrReadOnly) {
 			t.Errorf("expected ErrReadOnly, got %v", err)
 		}
 	}
@@ -396,7 +397,7 @@ func TestStats(t *testing.T) {
 	noExpire := time.Unix(math.MaxInt64, 0)
 
 	// Write some data
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		key := string(rune('a' + i))
 		if err := db.SetInt(key, int64(i), noExpire); err != nil {
 			t.Fatalf("SetInt failed: %v", err)
@@ -436,7 +437,7 @@ func TestLargeValue(t *testing.T) {
 		largeValue[i] = byte(i % 256)
 	}
 
-	if err := db.SetBlob("large", bytes.NewReader(largeValue), int64(len(largeValue)), noExpire); err != nil {
+	if err = db.SetBlob("large", bytes.NewReader(largeValue), int64(len(largeValue)), noExpire); err != nil {
 		t.Fatalf("SetBlob failed: %v", err)
 	}
 
@@ -473,7 +474,7 @@ func TestMultipleKeys(t *testing.T) {
 	noExpire := time.Unix(math.MaxInt64, 0)
 
 	// Write 100 keys
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		key := string(rune('k')) + string(rune(i))
 		if err := db.SetInt(key, int64(i*10), noExpire); err != nil {
 			t.Fatalf("SetInt failed for key %s: %v", key, err)
@@ -481,7 +482,7 @@ func TestMultipleKeys(t *testing.T) {
 	}
 
 	// Read them back
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		key := string(rune('k')) + string(rune(i))
 		val, err := db.GetInt(key)
 		if err != nil {
@@ -504,7 +505,7 @@ func TestNotFound(t *testing.T) {
 	defer func() { _ = db.Close() }()
 
 	_, err = db.GetString("nonexistent")
-	if err != ErrNotFound {
+	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("expected ErrNotFound, got %v", err)
 	}
 }
@@ -522,7 +523,7 @@ func TestEmptyKey(t *testing.T) {
 	noExpire := time.Unix(math.MaxInt64, 0)
 
 	// Empty key should work
-	if err := db.SetString("", "empty-key-value", noExpire); err != nil {
+	if err = db.SetString("", "empty-key-value", noExpire); err != nil {
 		t.Fatalf("SetString with empty key failed: %v", err)
 	}
 
@@ -548,22 +549,22 @@ func TestManualCompact(t *testing.T) {
 	noExpire := time.Unix(9223372036854775807, 0)
 
 	// Write multiple versions of same key
-	for i := 0; i < 5; i++ {
-		if err := db.SetInt("counter", int64(i), noExpire); err != nil {
+	for i := range 5 {
+		if err = db.SetInt("counter", int64(i), noExpire); err != nil {
 			t.Fatalf("SetInt failed: %v", err)
 		}
 	}
 
 	// Write an expired key
 	expired := time.Now().Add(-1 * time.Hour)
-	if err := db.SetString("old", "expired", expired); err != nil {
+	if err = db.SetString("old", "expired", expired); err != nil {
 		t.Fatalf("SetString failed: %v", err)
 	}
 
 	statsBeforeCompact := db.Stats()
 
 	// Manually trigger compaction
-	if err := db.Compact(); err != nil {
+	if err = db.Compact(); err != nil {
 		t.Fatalf("Compact failed: %v", err)
 	}
 
@@ -586,7 +587,7 @@ func TestManualCompact(t *testing.T) {
 
 	// Expired key should not exist after compaction
 	_, err = db.GetString("old")
-	if err != ErrNotFound {
+	if !errors.Is(err, ErrNotFound) {
 		t.Errorf("expected ErrNotFound for expired key after compaction, got %v", err)
 	}
 }
@@ -603,13 +604,13 @@ func TestLazyGC(t *testing.T) {
 
 	// Set a key with immediate expiration
 	expired := time.Now().Add(-1 * time.Second)
-	if err := db.SetString("expired", "should-be-gone", expired); err != nil {
+	if err = db.SetString("expired", "should-be-gone", expired); err != nil {
 		t.Fatalf("SetString failed: %v", err)
 	}
 
 	// Set a valid key
 	noExpire := time.Unix(9223372036854775807, 0)
-	if err := db.SetString("valid", "still-here", noExpire); err != nil {
+	if err = db.SetString("valid", "still-here", noExpire); err != nil {
 		t.Fatalf("SetString failed: %v", err)
 	}
 
@@ -621,7 +622,7 @@ func TestLazyGC(t *testing.T) {
 
 	// Try to read expired key - should trigger lazy GC
 	_, err = db.GetString("expired")
-	if err != ErrExpired {
+	if !errors.Is(err, ErrExpired) {
 		t.Errorf("expected ErrExpired, got %v", err)
 	}
 
@@ -679,7 +680,7 @@ func BenchmarkGetInt(b *testing.B) {
 	noExpire := time.Unix(math.MaxInt64, 0)
 
 	// Populate with 1000 keys
-	for i := 0; i < 1000; i++ {
+	for i := range 1000 {
 		key := string(rune('k')) + string(rune(i))
 		_ = db.SetInt(key, int64(i), noExpire)
 	}

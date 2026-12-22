@@ -77,6 +77,7 @@ spec
 
 # SoloDB database files
 *.solo
+*.solo.lock
 *.compact
 
 # Example binaries
@@ -84,3 +85,5 @@ example/basic/main
 example/expiration/main
 example/basic/basic
 example/expiration/expiration
+
+.codeexact

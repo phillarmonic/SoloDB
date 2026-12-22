@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -11,15 +12,21 @@ import (
 )
 
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
 	// Open database with SyncBatch durability
 	db, err := solodb.Open(solodb.Options{
 		Path:       "app.solo",
 		Durability: solodb.SyncBatch,
 	})
 	if err != nil {
-		log.Fatalf("Failed to open database: %v", err)
+		return fmt.Errorf("failed to open database: %w", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	fmt.Println("✨ SoloDB - Single-file embedded key-value store")
 	fmt.Println()
@@ -31,45 +38,48 @@ func main() {
 	fmt.Println("📝 Storing values...")
 
 	// Int64
-	if err := db.SetInt("user:count", 42, noExpire); err != nil {
-		log.Fatalf("SetInt failed: %v", err)
+	if err = db.SetInt("user:count", 42, noExpire); err != nil {
+		return fmt.Errorf("SetInt failed: %w", err)
 	}
 	fmt.Println("  ✓ Stored int64: user:count = 42")
 
 	// Float64
-	if err := db.SetFloat("pi", 3.14159, noExpire); err != nil {
-		log.Fatalf("SetFloat failed: %v", err)
+	if err = db.SetFloat("pi", 3.14159, noExpire); err != nil {
+		return fmt.Errorf("SetFloat failed: %w", err)
 	}
 	fmt.Println("  ✓ Stored float64: pi = 3.14159")
 
 	// Bool
-	if err := db.SetBool("feature:enabled", true, noExpire); err != nil {
-		log.Fatalf("SetBool failed: %v", err)
+	if err = db.SetBool("feature:enabled", true, noExpire); err != nil {
+		return fmt.Errorf("SetBool failed: %w", err)
 	}
 	fmt.Println("  ✓ Stored bool: feature:enabled = true")
 
 	// String
-	if err := db.SetString("greeting", "Hello, SoloDB!", noExpire); err != nil {
-		log.Fatalf("SetString failed: %v", err)
+	if err = db.SetString("greeting", "Hello, SoloDB!", noExpire); err != nil {
+		return fmt.Errorf("SetString failed: %w", err)
 	}
 	fmt.Println("  ✓ Stored string: greeting = 'Hello, SoloDB!'")
 
 	// JSON
-	user := map[string]interface{}{
+	user := map[string]any{
 		"name":  "Alice",
 		"email": "alice@example.com",
 		"age":   30,
 	}
-	userJSON, _ := json.Marshal(user)
-	if err := db.SetJSON("user:alice", userJSON, noExpire); err != nil {
-		log.Fatalf("SetJSON failed: %v", err)
+	userJSON, err := json.Marshal(user)
+	if err != nil {
+		return fmt.Errorf("marshal failed: %w", err)
+	}
+	if err = db.SetJSON("user:alice", userJSON, noExpire); err != nil {
+		return fmt.Errorf("SetJSON failed: %w", err)
 	}
 	fmt.Println("  ✓ Stored JSON: user:alice")
 
 	// With expiration (expires in 1 hour)
 	sessionExpiry := time.Now().Add(1 * time.Hour)
-	if err := db.SetString("session:abc123", "active", sessionExpiry); err != nil {
-		log.Fatalf("SetString failed: %v", err)
+	if err = db.SetString("session:abc123", "active", sessionExpiry); err != nil {
+		return fmt.Errorf("SetString failed: %w", err)
 	}
 	fmt.Printf("  ✓ Stored session with 1-hour expiry\n")
 
@@ -90,8 +100,10 @@ func main() {
 	fmt.Printf("  greeting = '%s'\n", greeting)
 
 	userJSONRead, _ := db.GetJSON("user:alice")
-	var userRead map[string]interface{}
-	json.Unmarshal(userJSONRead, &userRead)
+	var userRead map[string]any
+	if err = json.Unmarshal(userJSONRead, &userRead); err != nil {
+		return fmt.Errorf("unmarshal failed: %w", err)
+	}
 	fmt.Printf("  user:alice = %v\n", userRead)
 
 	fmt.Println()
@@ -104,19 +116,20 @@ func main() {
 
 	fmt.Println()
 	fmt.Println("🗑️  Deleting a key...")
-	if err := db.Delete("user:count"); err != nil {
-		log.Fatalf("Delete failed: %v", err)
+	if err = db.Delete("user:count"); err != nil {
+		return fmt.Errorf("delete failed: %w", err)
 	}
 	fmt.Println("  ✓ Deleted user:count")
 
 	// Try to read deleted key
 	_, err = db.GetInt("user:count")
-	if err == solodb.ErrNotFound {
+	if errors.Is(err, solodb.ErrNotFound) {
 		fmt.Println("  ✓ Confirmed: key not found after deletion")
 	}
 
 	fmt.Println()
 	fmt.Println("✅ Example completed successfully!")
 	fmt.Println()
-	fmt.Println("Note: Database is automatically compacted on next Open()")
+	fmt.Println("Note: Open() compacts the database once at least half of it is garbage")
+	return nil
 }
